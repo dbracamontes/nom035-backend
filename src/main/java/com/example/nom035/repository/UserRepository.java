@@ -13,6 +13,7 @@ import java.util.Optional;
 public interface UserRepository extends JpaRepository<User, Long> {
     Optional<User> findByUsername(String username);
     Optional<User> findByEmail(String email);
+    Optional<User> findByEmailIgnoreCase(String email);
     Optional<User> findByEmployeeId(Long employeeId);
     List<User> findByEmployeeIdIn(Collection<Long> employeeIds);
     List<User> findByCompanyId(Long companyId);

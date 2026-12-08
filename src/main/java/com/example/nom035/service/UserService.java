@@ -1,8 +1,12 @@
 package com.example.nom035.service;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -10,7 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
+import java.util.HexFormat;
 import java.util.stream.Collectors;
 
 import java.util.Objects;
@@ -58,6 +62,9 @@ public class UserService {
 
     @Autowired
     private EmployeeService employeeService;
+
+    @Autowired
+    private PasswordResetMailService passwordResetMailService;
 
     private static final int TEMP_PASSWORD_LENGTH = 12;
     private static final String UPPERCASE = "ABCDEFGHJKLMNPQRSTUVWXYZ";
@@ -198,26 +205,34 @@ public class UserService {
         if (email == null || email.isBlank()) {
             throw new IllegalArgumentException("El correo electrónico es requerido");
         }
-        User user = userRepository.findByEmail(email.trim())
-                .orElseThrow(() -> new IllegalArgumentException("No existe un usuario con el correo proporcionado"));
+        passwordResetMailService.ensureAvailable();
+        Optional<User> userOpt = userRepository.findByEmailIgnoreCase(email.trim());
+        if (userOpt.isEmpty()) {
+            return genericPasswordResetResponse();
+        }
+        User user = userOpt.get();
+        LocalDateTime now = LocalDateTime.now();
 
-        passwordResetTokenRepository.deleteByExpiresAtBefore(LocalDateTime.now());
+        passwordResetTokenRepository.deleteByExpiresAtBefore(now);
 
-    passwordResetTokenRepository.findByUserAndUsedFalse(user).forEach(existing -> {
-        existing.setUsed(true);
-        existing.setUsedAt(LocalDateTime.now());
-        passwordResetTokenRepository.save(existing);
-    });
+        List<PasswordResetToken> previousTokens =
+                passwordResetTokenRepository.findByUserAndUsedFalse(user);
+        previousTokens.forEach(existing -> {
+            existing.setUsed(true);
+            existing.setUsedAt(now);
+        });
+        passwordResetTokenRepository.saveAll(previousTokens);
 
+        String rawToken = generateResetToken();
         PasswordResetToken token = new PasswordResetToken();
-        token.setToken(generateResetToken());
+        token.setToken(hashToken(rawToken));
         token.setUser(user);
-        token.setExpiresAt(LocalDateTime.now().plusHours(2));
+        token.setExpiresAt(now.plusMinutes(30));
         token.setUsed(false);
         token.setUsedAt(null);
         PasswordResetToken savedToken = passwordResetTokenRepository.save(token);
-
-        return new PasswordResetRequestResponse(savedToken.getToken(), savedToken.getExpiresAt());
+        passwordResetMailService.sendResetLink(user.getEmail(), rawToken, savedToken.getExpiresAt());
+        return genericPasswordResetResponse();
     }
 
     @Transactional
@@ -225,11 +240,12 @@ public class UserService {
         if (tokenValue == null || tokenValue.isBlank()) {
             throw new IllegalArgumentException("El token es requerido");
         }
-        if (newPassword == null || newPassword.isBlank()) {
-            throw new IllegalArgumentException("La nueva contraseña es requerida");
+        if (newPassword == null || newPassword.length() < 12 || newPassword.length() > 128) {
+            throw new IllegalArgumentException(
+                    "La nueva contraseña debe tener entre 12 y 128 caracteres");
         }
 
-        PasswordResetToken token = passwordResetTokenRepository.findByToken(tokenValue)
+        PasswordResetToken token = passwordResetTokenRepository.findByToken(hashToken(tokenValue))
                 .orElseThrow(() -> new IllegalArgumentException("Token de recuperación inválido"));
 
         if (token.isUsed()) {
@@ -243,9 +259,29 @@ public class UserService {
         user.setPassword(passwordEncoder.encode(newPassword));
         userRepository.save(user);
 
-        token.setUsed(true);
-        token.setUsedAt(LocalDateTime.now());
-        passwordResetTokenRepository.save(token);
+        LocalDateTime usedAt = LocalDateTime.now();
+        List<PasswordResetToken> activeTokens =
+                passwordResetTokenRepository.findByUserAndUsedFalse(user);
+        activeTokens.forEach(resetToken -> {
+            resetToken.setUsed(true);
+            resetToken.setUsedAt(usedAt);
+        });
+        passwordResetTokenRepository.saveAll(activeTokens);
+    }
+
+    private PasswordResetRequestResponse genericPasswordResetResponse() {
+        return new PasswordResetRequestResponse(
+                "Si la cuenta existe y puede recibir correos, se envió un enlace de recuperación.");
+    }
+
+    private String hashToken(String tokenValue) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(tokenValue.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 no está disponible", ex);
+        }
     }
 
     private Map<Long, String> buildCompanyNameMap(List<User> users) {
@@ -433,6 +469,8 @@ public class UserService {
     }
 
     private String generateResetToken() {
-        return UUID.randomUUID().toString().replace("-", "");
+        byte[] tokenBytes = new byte[32];
+        secureRandom.nextBytes(tokenBytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(tokenBytes);
     }
 }
