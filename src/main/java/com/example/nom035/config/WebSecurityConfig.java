@@ -10,6 +10,7 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import com.example.nom035.security.MigratingPasswordEncoder;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -17,10 +18,6 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
-/**
- * Configuración de seguridad principal.
- * Mantengo CORS y un PasswordEncoder "dev" para que las cuentas seeded funcionen.
- */
 @Configuration
 @EnableMethodSecurity(securedEnabled = true)
 public class WebSecurityConfig implements WebMvcConfigurer {
@@ -52,20 +49,7 @@ public class WebSecurityConfig implements WebMvcConfigurer {
 
     @Bean
     PasswordEncoder passwordEncoder() {
-        // Dev encoder: plain-text. Reemplazar por BCryptPasswordEncoder en producción.
-        return new PasswordEncoder() {
-            @Override
-            public String encode(CharSequence rawPassword) {
-                return rawPassword == null ? null : rawPassword.toString();
-            }
-
-            @Override
-            public boolean matches(CharSequence rawPassword, String encodedPassword) {
-                if (rawPassword == null && encodedPassword == null) return true;
-                if (rawPassword == null || encodedPassword == null) return false;
-                return rawPassword.toString().equals(encodedPassword);
-            }
-        };
+        return new MigratingPasswordEncoder();
     }
 
     @Bean
@@ -114,6 +98,8 @@ public class WebSecurityConfig implements WebMvcConfigurer {
                     "/public/**",
                     "/api/auth/**",
                     "/api/public/**",
+                    "/api/users/password-reset/request",
+                    "/api/users/password-reset/confirm",
                     "/favicon.ico",
                     "/uploads/**"    // permitir acceso público a archivos subidos
                 ).permitAll()

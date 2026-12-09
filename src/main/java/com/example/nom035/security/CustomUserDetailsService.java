@@ -4,6 +4,7 @@ import com.example.nom035.entity.User;
 import com.example.nom035.repository.UserRepository;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.core.userdetails.UserDetailsPasswordService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
 
@@ -13,7 +14,7 @@ import org.slf4j.LoggerFactory;
 import java.util.Optional;
 
 @Service
-public class CustomUserDetailsService implements UserDetailsService {
+public class CustomUserDetailsService implements UserDetailsService, UserDetailsPasswordService {
     private static final Logger logger = LoggerFactory.getLogger(CustomUserDetailsService.class);
     private final UserRepository userRepository;
 
@@ -35,13 +36,21 @@ public class CustomUserDetailsService implements UserDetailsService {
         }
         User user = userOpt.get();
         logger.info("[CustomUserDetailsService] Usuario cargado: {} (enabled: {})", user.getUsername(), user.isEnabled());
-        logger.warn("[DEBUG] Contraseña leída de BD para {}: {}", user.getUsername(), user.getPassword());
-        logger.info("[CustomUserDetailsService] Contraseña leída de BD: {}", user.getPassword());
         if (user.getRoles() != null) {
             logger.info("[CustomUserDetailsService] Roles: {}", user.getRoles().stream().map(r -> r.getName()).toList());
         } else {
             logger.info("[CustomUserDetailsService] Roles: null");
         }
+        return new CustomUserDetails(user);
+    }
+
+    @Override
+    public UserDetails updatePassword(UserDetails userDetails, String newPassword) {
+        User user = userRepository.findByUsername(userDetails.getUsername())
+                .orElseThrow(() -> new UsernameNotFoundException(
+                        "Usuario no encontrado: " + userDetails.getUsername()));
+        user.setPassword(newPassword);
+        userRepository.save(user);
         return new CustomUserDetails(user);
     }
 }

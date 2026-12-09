@@ -7,6 +7,7 @@ import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.access.annotation.Secured;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.HttpStatus;
+import jakarta.validation.Valid;
 
 import com.example.nom035.dto.GeneratedPasswordResponse;
 import com.example.nom035.dto.PasswordResetConfirmRequest;
@@ -16,7 +17,10 @@ import com.example.nom035.dto.RoleDto;
 import com.example.nom035.dto.UserRoleUpdateRequest;
 import com.example.nom035.dto.UserWithRolesDto;
 import com.example.nom035.entity.User;
+import com.example.nom035.service.PasswordResetDeliveryUnavailableException;
+import com.example.nom035.service.PasswordResetRateLimiter;
 import com.example.nom035.service.UserService;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 
@@ -30,6 +34,9 @@ public class UserController {
 
     @Autowired
     private com.example.nom035.repository.UserRepository userRepository;
+
+    @Autowired
+    private PasswordResetRateLimiter passwordResetRateLimiter;
 
     @GetMapping("/me")
     public ResponseEntity<?> getCurrentUser(Authentication authentication) {
@@ -130,20 +137,28 @@ public class UserController {
     }
 
     @PostMapping("/password-reset/request")
-    public ResponseEntity<PasswordResetRequestResponse> requestPasswordReset(@RequestBody(required = false) PasswordResetRequest request) {
+    public ResponseEntity<PasswordResetRequestResponse> requestPasswordReset(
+            @Valid @RequestBody(required = false) PasswordResetRequest request,
+            HttpServletRequest servletRequest) {
         try {
             if (request == null) {
                 return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(null);
             }
+            if (!passwordResetRateLimiter.allow(request.getEmail(), servletRequest.getRemoteAddr())) {
+                return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).build();
+            }
             PasswordResetRequestResponse response = userService.createPasswordResetToken(request.getEmail());
-            return ResponseEntity.ok(response);
+            return ResponseEntity.accepted().body(response);
+        } catch (PasswordResetDeliveryUnavailableException ex) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
         } catch (IllegalArgumentException ex) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(null);
         }
     }
 
     @PostMapping("/password-reset/confirm")
-    public ResponseEntity<Void> confirmPasswordReset(@RequestBody(required = false) PasswordResetConfirmRequest request) {
+    public ResponseEntity<Void> confirmPasswordReset(
+            @Valid @RequestBody(required = false) PasswordResetConfirmRequest request) {
         try {
             if (request == null) {
                 return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();

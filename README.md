@@ -117,6 +117,22 @@ If no branding params are provided a default header/footer style is used.
   - `MYSQL_ROOT_PASSWORD`, `MYSQL_PASSWORD`, etc. in `.env` or use Docker secrets for production.
   - Spring datasource properties can be overridden with `SPRING_DATASOURCE_*` environment variables.
 
+### Password recovery email
+
+Password reset tokens are never returned by the API. To enable recovery emails, configure:
+
+- `MAIL_ENABLED=true`
+- `MAIL_HOST`, `MAIL_PORT`
+- `MAIL_USERNAME`, `MAIL_PASSWORD` when the SMTP server requires authentication
+- `MAIL_SMTP_AUTH`, `MAIL_SMTP_STARTTLS`
+- `MAIL_FROM`
+- `APP_FRONTEND_URL` with the public frontend origin, for example `https://nom035.example.com`
+
+The request endpoint intentionally returns the same generic message for existing and
+unknown addresses. Reset tokens expire after 30 minutes, are stored only as SHA-256
+hashes, and can be used once. If email delivery is disabled, the endpoint returns a
+service-unavailable response rather than generating an unusable token.
+
 If you need a production-ready secrets approach, use Docker secrets or a secret manager (HashiCorp Vault, AWS Secrets Manager, etc.).
 
 - To add surveys/questions, use `/api/surveys/generate` endpoint.
